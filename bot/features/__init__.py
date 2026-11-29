@@ -7,6 +7,7 @@ from bot.core.feature import BaseFeature
 from bot.core.github_vars import GitHubVariablesClient
 from bot.core.state import StateStore
 from bot.core.telegram_client import TelegramClient
+from bot.features.ai_chat import AIChatFeature
 from bot.features.daily_vocab import DailyVocabFeature
 from bot.features.gold_price import GoldPriceFeature
 from bot.features.lunar_calendar import LunarCalendarFeature
@@ -112,6 +113,16 @@ def load_features(
             StudyCoachFeature(
                 telegram=telegram,
                 config=settings.study_coach,
+                state_store=state_store,
+                github_vars=github_vars,
+            )
+        )
+
+    if settings.ai_chat.enabled or include_disabled:
+        features.append(
+            AIChatFeature(
+                telegram=telegram,
+                config=settings.ai_chat,
                 state_store=state_store,
                 github_vars=github_vars,
             )

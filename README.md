@@ -54,10 +54,16 @@ Bot Telegram được tổ chức theo kiến trúc module hóa, mỗi tính nă
 │   │   │   └── feature.py          # Dự báo sáng sớm, cảnh báo mưa lớn/AQI xấu & lệnh /weather*
 │   │   ├── morning_briefing/       # Bản tin tổng hợp buổi sáng (Thời tiết + Giá vàng + Nhắc việc + Tin tức)
 │   │   │   └── feature.py          # Gộp chung 1 tin nhắn lúc 07:00 sáng & lệnh /briefing*
-│   │   └── study_coach/            # Trợ lý học tập AI (Lộ trình + Sơ đồ Mermaid PNG + Trắc nghiệm A/B/C/D)
-│   │       ├── models.py           # Lộ trình, gói bài ngày, phiên quiz, thống kê & URL ảnh Mermaid
-│   │       ├── generator.py        # Tạo lộ trình, lý thuyết + sơ đồ + câu hỏi bằng Gemini AI
-│   │       └── feature.py          # Lịch sáng/chiều/tối/cuối tuần, lệnh /study_* & callback bấm nút
+│   │   ├── study_coach/            # Trợ lý học tập AI (Lộ trình + Sơ đồ Mermaid PNG + Trắc nghiệm A/B/C/D)
+│   │   │   ├── models.py           # Lộ trình, gói bài ngày, phiên quiz, thống kê & URL ảnh Mermaid
+│   │   │   ├── generator.py        # Tạo lộ trình, lý thuyết + sơ đồ + câu hỏi bằng Gemini AI
+│   │   │   └── feature.py          # Lịch sáng/chiều/tối/cuối tuần, lệnh /study_* & callback bấm nút
+│   │   └── ai_chat/                # Trò chuyện tự nhiên AI (Gemini multi-turn + Function Calling)
+│   │       ├── memory.py           # Lưu ngữ cảnh hội thoại & chống trùng update_id (local + GitHub Vars)
+│   │       ├── client.py           # Gọi Gemini REST API đa lượt + tự động fallback model + tool calls
+│   │       ├── tools.py            # Kết nối ngôn ngữ tự nhiên tới thời tiết, giá vàng, nhắc việc, lịch âm...
+│   │       ├── formatter.py        # Chuyển Markdown sang HTML Telegram an toàn
+│   │       └── feature.py          # Xử lý tin nhắn tự do & lệnh /chat_reset, /chat_toggle, /chat_status
 │   └── utils/                      # Hàm tiện ích dùng chung
 │       └── parsers.py              # Parse & format giá tiền
 └── tests/

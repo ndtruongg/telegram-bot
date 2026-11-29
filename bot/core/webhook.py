@@ -136,11 +136,20 @@ def process_webhook_request(
         token=active_settings.telegram_token,
         default_chat_id=active_settings.telegram_chat_id,
     )
+    active_github_vars = build_github_vars_client(active_settings)
+    active_state_store = (
+        None
+        if active_github_vars is not None
+        else StateStore(
+            active_settings.state_file,
+            initial_json=active_settings.bot_state_json,
+        )
+    )
     active_router = router or build_command_router(
         settings=active_settings,
         telegram=active_telegram,
-        state_store=None,  # Serverless filesystem (Vercel) may be read-only; sync via GitHub Variables
-        github_vars=build_github_vars_client(active_settings),
+        state_store=active_state_store,
+        github_vars=active_github_vars,
     )
 
     result = active_router.handle_update(

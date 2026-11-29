@@ -31,8 +31,19 @@ class CallbackContext:
     message_text: str = ""
 
 
+@dataclass(frozen=True)
+class MessageContext:
+    """Parsed context passed to the fallback free-text message handler."""
+
+    chat_id: str
+    text: str
+    update_id: int | None = None
+    user_name: str = ""
+
+
 CommandHandler = Callable[[CommandContext], str]
 CallbackHandler = Callable[[CallbackContext], str | None]
+MessageHandler = Callable[[MessageContext], str | None]
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,7 @@ class CommandRouter:
     def __init__(self) -> None:
         self._commands: dict[str, CommandSpec] = {}
         self._callbacks: list[tuple[str, CallbackHandler]] = []
+        self._fallback_handler: MessageHandler | None = None
         self.register(
             command="start",
             description="Bắt đầu và xem hướng dẫn sử dụng bot",
@@ -61,6 +73,25 @@ class CommandRouter:
             description="Xem danh sách lệnh và hướng dẫn",
             handler=self._handle_help,
         )
+
+    def register_fallback(self, handler: MessageHandler | None) -> None:
+        """Register a fallback handler for plain-text messages that are not slash commands."""
+        self._fallback_handler = handler
+
+    def invoke_command(self, command: str, args: str = "", chat_id: str = "") -> str | None:
+        """Programmatically invoke a registered slash command handler by name."""
+        normalized = command.lstrip("/").strip().lower().replace("-", "_")
+        spec = self._commands.get(normalized)
+        if spec is None:
+            return None
+        raw = f"/{normalized} {args}".strip() if args else f"/{normalized}"
+        ctx = CommandContext(
+            chat_id=chat_id,
+            command=normalized,
+            args=args.strip(),
+            raw_text=raw,
+        )
+        return spec.handler(ctx)
 
     def register_callback(self, prefix: str, handler: CallbackHandler) -> None:
         """Register a handler for Telegram callback_query payloads matching ``prefix``."""
@@ -143,7 +174,26 @@ class CommandRouter:
 
         parsed = self.parse_command(text)
         if parsed is None:
-            return None
+            if self._fallback_handler is None or not text.strip():
+                return None
+            raw_update_id = update.get("update_id")
+            update_id = raw_update_id if isinstance(raw_update_id, int) else None
+            sender = message.get("from")
+            user_name = ""
+            if isinstance(sender, dict):
+                user_name = str(sender.get("first_name") or sender.get("username") or "").strip()
+            msg_ctx = MessageContext(
+                chat_id=chat_id,
+                text=text.strip(),
+                update_id=update_id,
+                user_name=user_name,
+            )
+            try:
+                reply = self._fallback_handler(msg_ctx)
+            except Exception:
+                logger.exception("Lỗi khi xử lý tin nhắn tự do.")
+                reply = "⚠️ Mình gặp chút trục trặc khi trả lời tin nhắn này. Bạn thử nhắn lại nhé!"
+            return (chat_id, reply) if reply else None
 
         cmd, args = parsed
         spec = self._commands.get(cmd)

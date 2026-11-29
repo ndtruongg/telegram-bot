@@ -274,6 +274,17 @@ class StudyCoachConfig:
 
 
 @dataclass(frozen=True)
+class AIChatConfig:
+    enabled: bool = True
+    max_history: int = 16
+    timezone: str = "Asia/Ho_Chi_Minh"
+    system_prompt: str = ""
+    gemini_api_key: str = ""
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+    history_json: str = ""
+
+
+@dataclass(frozen=True)
 class Settings:
     telegram_token: str
     telegram_chat_id: str
@@ -286,6 +297,7 @@ class Settings:
     weather: WeatherConfig = field(default_factory=WeatherConfig)
     morning_briefing: MorningBriefingConfig = field(default_factory=MorningBriefingConfig)
     study_coach: StudyCoachConfig = field(default_factory=StudyCoachConfig)
+    ai_chat: AIChatConfig = field(default_factory=AIChatConfig)
     state_file: str = ".bot_state.json"
     bot_state_json: str = ""
     telegram_webhook_secret: str = ""
@@ -369,6 +381,7 @@ class Settings:
         study_weekly_questions = max(3, min(15, int(_env("STUDY_WEEKLY_QUESTIONS", "6"))))
         study_roadmap_lessons = max(5, min(30, int(_env("STUDY_ROADMAP_LESSONS", "20"))))
         study_check_interval = max(60, int(_env("STUDY_CHECK_INTERVAL", "60")))
+        chat_max_history = max(2, min(40, int(_env("CHAT_MAX_HISTORY", "16"))))
         gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
         gemini_model = _env("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
@@ -470,6 +483,15 @@ class Settings:
                 gemini_api_key=gemini_api_key,
                 gemini_model=gemini_model,
                 study_data_json=os.getenv("STUDY_DATA", "").strip(),
+            ),
+            ai_chat=AIChatConfig(
+                enabled=_env_bool("CHAT_ENABLED", True),
+                max_history=chat_max_history,
+                timezone=_env("CHAT_TIMEZONE", "Asia/Ho_Chi_Minh"),
+                system_prompt=os.getenv("CHAT_SYSTEM_PROMPT", "").strip(),
+                gemini_api_key=gemini_api_key,
+                gemini_model=gemini_model,
+                history_json=os.getenv("CHAT_HISTORY", "").strip(),
             ),
             state_file=state_file,
             bot_state_json=os.getenv("BOT_STATE_JSON", "").strip(),

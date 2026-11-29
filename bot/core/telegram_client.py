@@ -24,6 +24,55 @@ class TelegramClient:
     def _endpoint(self, method: str) -> str:
         return f"{self.BASE_URL}/bot{self._token}/{method}"
 
+    def send_chat_action(
+        self,
+        action: str = "typing",
+        chat_id: str | None = None,
+    ) -> bool:
+        """Send a chat action (e.g. 'typing') to show live activity in Telegram."""
+        payload = {
+            "chat_id": chat_id or self._default_chat_id,
+            "action": action,
+        }
+        try:
+            response = self._session.post(
+                self._endpoint("sendChatAction"),
+                json=payload,
+                timeout=min(self._timeout, 5),
+            )
+            if response.status_code == 200:
+                return True
+            logger.debug("sendChatAction (%s): %s", response.status_code, response.text)
+            return False
+        except requests.RequestException as exc:
+            logger.debug("Lỗi kết nối khi gọi sendChatAction: %s", exc)
+            return False
+
+    @staticmethod
+    def split_message(text: str, max_length: int = 4000) -> list[str]:
+        """Split a long message into Telegram-safe chunks along paragraph/line boundaries."""
+        if len(text) <= max_length:
+            return [text]
+
+        chunks: list[str] = []
+        remaining = text
+        while len(remaining) > max_length:
+            window = remaining[:max_length]
+            split_idx = window.rfind("\n\n")
+            if split_idx < max_length // 3:
+                split_idx = window.rfind("\n")
+            if split_idx < max_length // 3:
+                split_idx = window.rfind(" ")
+            if split_idx <= 0:
+                split_idx = max_length
+            chunk = remaining[:split_idx].rstrip()
+            if chunk:
+                chunks.append(chunk)
+            remaining = remaining[split_idx:].lstrip()
+        if remaining:
+            chunks.append(remaining)
+        return chunks or [text[:max_length]]
+
     def send_message(
         self,
         text: str,
@@ -32,13 +81,46 @@ class TelegramClient:
         disable_web_page_preview: bool = False,
         reply_markup: dict[str, Any] | None = None,
     ) -> bool:
-        """Send a text message to a Telegram chat."""
+        """Send a text message (auto-chunking if > 4096 chars and falling back on HTML parse errors)."""
+        if len(text) > 4096:
+            chunks = self.split_message(text, max_length=4000)
+            all_ok = True
+            for idx, chunk in enumerate(chunks):
+                markup = reply_markup if idx == len(chunks) - 1 else None
+                ok = self._send_single_message(
+                    chunk,
+                    chat_id=chat_id,
+                    parse_mode=parse_mode,
+                    disable_web_page_preview=disable_web_page_preview,
+                    reply_markup=markup,
+                )
+                all_ok = all_ok and ok
+            return all_ok
+
+        return self._send_single_message(
+            text,
+            chat_id=chat_id,
+            parse_mode=parse_mode,
+            disable_web_page_preview=disable_web_page_preview,
+            reply_markup=reply_markup,
+        )
+
+    def _send_single_message(
+        self,
+        text: str,
+        chat_id: str | None = None,
+        parse_mode: str | None = "HTML",
+        disable_web_page_preview: bool = False,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> bool:
+        """Send a single Telegram text message."""
         payload: dict[str, Any] = {
             "chat_id": chat_id or self._default_chat_id,
             "text": text,
-            "parse_mode": parse_mode,
             "disable_web_page_preview": disable_web_page_preview,
         }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
         try:
             if reply_markup is not None:
                 payload["reply_markup"] = reply_markup
@@ -56,6 +138,19 @@ class TelegramClient:
             if response.status_code == 200:
                 logger.info("Đã gửi thông báo Telegram thành công.")
                 return True
+            if (
+                response.status_code == 400
+                and parse_mode
+                and "can't parse entities" in response.text.lower()
+            ):
+                logger.warning("Lỗi parse HTML Telegram, gửi lại dạng văn bản thường.")
+                return self._send_single_message(
+                    text,
+                    chat_id=chat_id,
+                    parse_mode=None,
+                    disable_web_page_preview=disable_web_page_preview,
+                    reply_markup=reply_markup,
+                )
             logger.error("Lỗi gửi Telegram (%s): %s", response.status_code, response.text)
             return False
         except requests.RequestException as exc:
