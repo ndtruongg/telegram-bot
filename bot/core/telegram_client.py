@@ -30,6 +30,7 @@ class TelegramClient:
         chat_id: str | None = None,
         parse_mode: str = "HTML",
         disable_web_page_preview: bool = False,
+        reply_markup: dict[str, Any] | None = None,
     ) -> bool:
         """Send a text message to a Telegram chat."""
         payload: dict[str, Any] = {
@@ -39,11 +40,19 @@ class TelegramClient:
             "disable_web_page_preview": disable_web_page_preview,
         }
         try:
-            response = self._session.post(
-                self._endpoint("sendMessage"),
-                data=payload,
-                timeout=self._timeout,
-            )
+            if reply_markup is not None:
+                payload["reply_markup"] = reply_markup
+                response = self._session.post(
+                    self._endpoint("sendMessage"),
+                    json=payload,
+                    timeout=self._timeout,
+                )
+            else:
+                response = self._session.post(
+                    self._endpoint("sendMessage"),
+                    data=payload,
+                    timeout=self._timeout,
+                )
             if response.status_code == 200:
                 logger.info("Đã gửi thông báo Telegram thành công.")
                 return True
@@ -51,6 +60,109 @@ class TelegramClient:
             return False
         except requests.RequestException as exc:
             logger.error("Lỗi kết nối Telegram: %s", exc)
+            return False
+
+    def send_photo(
+        self,
+        photo: str,
+        caption: str | None = None,
+        chat_id: str | None = None,
+        parse_mode: str = "HTML",
+        reply_markup: dict[str, Any] | None = None,
+    ) -> bool:
+        """Send a photo (by URL or file_id) to a Telegram chat."""
+        payload: dict[str, Any] = {
+            "chat_id": chat_id or self._default_chat_id,
+            "photo": photo,
+        }
+        if caption:
+            payload["caption"] = caption
+            payload["parse_mode"] = parse_mode
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        try:
+            response = self._session.post(
+                self._endpoint("sendPhoto"),
+                json=payload,
+                timeout=max(self._timeout, 20),
+            )
+            if response.status_code == 200:
+                logger.info("Đã gửi ảnh Telegram thành công.")
+                return True
+            logger.error("Lỗi gửi ảnh Telegram (%s): %s", response.status_code, response.text)
+            return False
+        except requests.RequestException as exc:
+            logger.error("Lỗi kết nối Telegram khi gửi ảnh: %s", exc)
+            return False
+
+    def answer_callback_query(
+        self,
+        callback_query_id: str,
+        text: str | None = None,
+        show_alert: bool = False,
+    ) -> bool:
+        """Acknowledge a Telegram inline keyboard callback query."""
+        payload: dict[str, Any] = {
+            "callback_query_id": callback_query_id,
+            "show_alert": show_alert,
+        }
+        if text:
+            payload["text"] = text
+        try:
+            response = self._session.post(
+                self._endpoint("answerCallbackQuery"),
+                json=payload,
+                timeout=self._timeout,
+            )
+            if response.status_code == 200:
+                return True
+            logger.error(
+                "Lỗi answerCallbackQuery (%s): %s",
+                response.status_code,
+                response.text,
+            )
+            return False
+        except requests.RequestException as exc:
+            logger.error("Lỗi kết nối Telegram khi gọi answerCallbackQuery: %s", exc)
+            return False
+
+    def edit_message_text(
+        self,
+        text: str,
+        chat_id: str | None = None,
+        message_id: int | None = None,
+        parse_mode: str = "HTML",
+        disable_web_page_preview: bool = True,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> bool:
+        """Edit an existing Telegram message text (and optionally update/remove inline buttons)."""
+        if message_id is None:
+            return False
+        payload: dict[str, Any] = {
+            "chat_id": chat_id or self._default_chat_id,
+            "message_id": message_id,
+            "text": text,
+            "parse_mode": parse_mode,
+            "disable_web_page_preview": disable_web_page_preview,
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        try:
+            response = self._session.post(
+                self._endpoint("editMessageText"),
+                json=payload,
+                timeout=self._timeout,
+            )
+            if response.status_code == 200:
+                return True
+            logger.error(
+                "Lỗi editMessageText (%s): %s",
+                response.status_code,
+                response.text,
+            )
+            return False
+        except requests.RequestException as exc:
+            logger.error("Lỗi kết nối Telegram khi gọi editMessageText: %s", exc)
             return False
 
     def get_updates(self, offset: int | None = None, timeout: int = 10) -> list[dict[str, Any]]:

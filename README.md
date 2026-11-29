@@ -52,8 +52,12 @@ Bot Telegram được tổ chức theo kiến trúc module hóa, mỗi tính nă
 │   │   ├── weather/                # Tính năng thời tiết & chất lượng không khí (Open-Meteo)
 │   │   │   ├── client.py           # Gọi Open-Meteo Forecast/AQI/Geocoding & phân tích mưa/UV/AQI
 │   │   │   └── feature.py          # Dự báo sáng sớm, cảnh báo mưa lớn/AQI xấu & lệnh /weather*
-│   │   └── morning_briefing/       # Bản tin tổng hợp buổi sáng (Thời tiết + Giá vàng + Nhắc việc + Tin tức)
-│   │       └── feature.py          # Gộp chung 1 tin nhắn lúc 07:00 sáng & lệnh /briefing*
+│   │   ├── morning_briefing/       # Bản tin tổng hợp buổi sáng (Thời tiết + Giá vàng + Nhắc việc + Tin tức)
+│   │   │   └── feature.py          # Gộp chung 1 tin nhắn lúc 07:00 sáng & lệnh /briefing*
+│   │   └── study_coach/            # Trợ lý học tập AI (Lộ trình + Sơ đồ Mermaid PNG + Trắc nghiệm A/B/C/D)
+│   │       ├── models.py           # Lộ trình, gói bài ngày, phiên quiz, thống kê & URL ảnh Mermaid
+│   │       ├── generator.py        # Tạo lộ trình, lý thuyết + sơ đồ + câu hỏi bằng Gemini AI
+│   │       └── feature.py          # Lịch sáng/chiều/tối/cuối tuần, lệnh /study_* & callback bấm nút
 │   └── utils/                      # Hàm tiện ích dùng chung
 │       └── parsers.py              # Parse & format giá tiền
 └── tests/
@@ -142,6 +146,10 @@ Repo đã có sẵn workflow [.github/workflows/run-bot.yml](.github/workflows/r
    - `BRIEFING_SEND_HOUR` / `BRIEFING_SEND_MINUTE` (mặc định `7` / `0` theo `Asia/Ho_Chi_Minh`)
    - `BRIEFING_MAX_NEWS` (mặc định `5` tin nổi bật trong bản tin tổng hợp)
    - `BRIEFING_SUPPRESS_INDIVIDUAL` (mặc định `true` — tự tắt gửi rời rạc tin sáng của thời tiết/tin tức/nhắc việc)
+   - `STUDY_ENABLED` (mặc định `true` — trợ lý học tập AI theo lộ trình)
+   - `STUDY_MORNING_TIME` / `STUDY_AFTERNOON_TIME` / `STUDY_EVENING_TIME` (mặc định `08:00` / `15:00` / `20:30`)
+   - `STUDY_WEEKLY_DAY` / `STUDY_WEEKLY_TIME` / `STUDY_WEEKLY_QUESTIONS` (mặc định `6` Chủ nhật / `10:00` / `6` câu)
+   - `STUDY_DATA` *(tự động tạo/cập nhật qua GitHub Variable khi học & trả lời trắc nghiệm)*
    - `LOG_LEVEL` (mặc định `INFO`)
 4. Vào tab **Actions → Run Telegram Bot Hourly → Run workflow** để chạy thử ngay.
 
@@ -173,6 +181,13 @@ Bot hỗ trợ các lệnh phản hồi tức thì qua Webhook (Telegram chỉ c
 - `/weather_status`: Xem lịch gửi dự báo sáng sớm và các ngưỡng cảnh báo mưa lớn / AQI xấu.
 - `/briefing`: Xem ngay bản tin tổng hợp buổi sáng (Thời tiết + Giá vàng + Nhắc việc hôm nay + Tin tức nổi bật) trong 1 tin nhắn gọn đẹp.
 - `/briefing_status`: Xem lịch gửi, các mục đang gộp và trạng thái bản tin tổng hợp buổi sáng.
+- `/study_start <chủ đề>`: Tạo lộ trình học mới bằng Gemini AI (VD: `/study_start Godot 4 GDScript làm game 2D`).
+- `/study_roadmap`: Xem danh sách toàn bộ bài học trong lộ trình & tiến độ hiện tại.
+- `/study_now`: Nhận ngay bài lý thuyết buổi sáng (kèm ảnh sơ đồ Mermaid PNG nếu có) hoặc làm ngay câu hỏi chiều/tối tiếp theo.
+- `/study_quiz`: Làm ngay bài trắc nghiệm tổng hợp cuối tuần (bấm nút `A / B / C / D`).
+- `/study_next`: Bỏ qua hoặc học trước bài tiếp theo trong lộ trình.
+- `/study_stats`: Xem tiến độ, tỷ lệ trả lời đúng, chuỗi ngày học và các phần hay nhầm.
+- `/study_pause` / `/study_resume` / `/study_status`: Tạm dừng, bật lại hoặc xem cấu hình lịch học.
 
 ### Cách triển khai Webhook (khuyến nghị Vercel — miễn phí)
 

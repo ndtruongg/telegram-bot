@@ -20,7 +20,19 @@ class CommandContext:
     raw_text: str
 
 
+@dataclass(frozen=True)
+class CallbackContext:
+    """Parsed context passed to a Telegram inline-keyboard callback handler."""
+
+    chat_id: str
+    callback_query_id: str
+    data: str
+    message_id: int | None = None
+    message_text: str = ""
+
+
 CommandHandler = Callable[[CommandContext], str]
+CallbackHandler = Callable[[CallbackContext], str | None]
 
 
 @dataclass(frozen=True)
@@ -38,6 +50,7 @@ class CommandRouter:
 
     def __init__(self) -> None:
         self._commands: dict[str, CommandSpec] = {}
+        self._callbacks: list[tuple[str, CallbackHandler]] = []
         self.register(
             command="start",
             description="Bắt đầu và xem hướng dẫn sử dụng bot",
@@ -48,6 +61,18 @@ class CommandRouter:
             description="Xem danh sách lệnh và hướng dẫn",
             handler=self._handle_help,
         )
+
+    def register_callback(self, prefix: str, handler: CallbackHandler) -> None:
+        """Register a handler for Telegram callback_query payloads matching ``prefix``."""
+        normalized = prefix.strip()
+        if not normalized:
+            return
+        self._callbacks = [
+            (existing_prefix, existing_handler)
+            for existing_prefix, existing_handler in self._callbacks
+            if existing_prefix != normalized
+        ]
+        self._callbacks.append((normalized, handler))
 
     def register(
         self,
@@ -95,6 +120,10 @@ class CommandRouter:
         allowed_chat_id: str | None = None,
     ) -> tuple[str, str] | None:
         """Process a Telegram update dict and return ``(chat_id, reply_text)`` if a reply is needed."""
+        callback_query = update.get("callback_query")
+        if isinstance(callback_query, dict):
+            return self._handle_callback_query(callback_query, allowed_chat_id=allowed_chat_id)
+
         message = update.get("message")
         if not isinstance(message, dict):
             return None
@@ -139,7 +168,61 @@ class CommandRouter:
             safe_cmd = html.escape(cmd)
             reply = f"⚠️ Có lỗi xảy ra khi xử lý lệnh <code>/{safe_cmd}</code>. Vui lòng thử lại sau."
 
-        return (chat_id, reply)
+        return (chat_id, reply) if reply else None
+
+    def _handle_callback_query(
+        self,
+        callback_query: dict[str, Any],
+        allowed_chat_id: str | None = None,
+    ) -> tuple[str, str] | None:
+        callback_query_id = str(callback_query.get("id", "")).strip()
+        data = callback_query.get("data")
+        if not callback_query_id or not isinstance(data, str):
+            return None
+
+        message = callback_query.get("message")
+        chat_id = ""
+        message_id: int | None = None
+        message_text = ""
+        if isinstance(message, dict):
+            chat = message.get("chat")
+            if isinstance(chat, dict):
+                chat_id = str(chat.get("id", "")).strip()
+            raw_msg_id = message.get("message_id")
+            if isinstance(raw_msg_id, int):
+                message_id = raw_msg_id
+            if isinstance(message.get("text"), str):
+                message_text = message["text"]
+
+        if not chat_id:
+            sender = callback_query.get("from")
+            if isinstance(sender, dict):
+                chat_id = str(sender.get("id", "")).strip()
+
+        if not chat_id:
+            return None
+
+        if allowed_chat_id and chat_id != str(allowed_chat_id).strip():
+            logger.warning("Bỏ qua callback_query từ chat_id không được phép: %s", chat_id)
+            return None
+
+        ctx = CallbackContext(
+            chat_id=chat_id,
+            callback_query_id=callback_query_id,
+            data=data,
+            message_id=message_id,
+            message_text=message_text,
+        )
+        for prefix, handler in self._callbacks:
+            if data.startswith(prefix):
+                try:
+                    reply = handler(ctx)
+                except Exception:
+                    logger.exception("Lỗi khi xử lý callback_query '%s'", data)
+                    return (chat_id, "⚠️ Có lỗi xảy ra khi xử lý nút bấm. Vui lòng thử lại.")
+                return (chat_id, reply) if reply else None
+
+        return None
 
     def _handle_help(self, _ctx: CommandContext) -> str:
         lines = [

@@ -109,6 +109,16 @@ jobs:
           BRIEFING_INCLUDE_NEWS: ${{ vars.BRIEFING_INCLUDE_NEWS }}
           BRIEFING_INCLUDE_REMINDERS: ${{ vars.BRIEFING_INCLUDE_REMINDERS }}
           BRIEFING_SUPPRESS_INDIVIDUAL: ${{ vars.BRIEFING_SUPPRESS_INDIVIDUAL }}
+          STUDY_ENABLED: ${{ vars.STUDY_ENABLED }}
+          STUDY_MORNING_TIME: ${{ vars.STUDY_MORNING_TIME }}
+          STUDY_AFTERNOON_TIME: ${{ vars.STUDY_AFTERNOON_TIME }}
+          STUDY_EVENING_TIME: ${{ vars.STUDY_EVENING_TIME }}
+          STUDY_WEEKLY_DAY: ${{ vars.STUDY_WEEKLY_DAY }}
+          STUDY_WEEKLY_TIME: ${{ vars.STUDY_WEEKLY_TIME }}
+          STUDY_WEEKLY_QUESTIONS: ${{ vars.STUDY_WEEKLY_QUESTIONS }}
+          STUDY_ROADMAP_LESSONS: ${{ vars.STUDY_ROADMAP_LESSONS }}
+          STUDY_TIMEZONE: ${{ vars.STUDY_TIMEZONE }}
+          STUDY_DATA: ${{ vars.STUDY_DATA }}
           BOT_STATE_JSON: ${{ vars.BOT_STATE_JSON }}
           STATE_FILE: .bot_state.json
           INPUT_FEATURE: ${{ inputs.feature }}

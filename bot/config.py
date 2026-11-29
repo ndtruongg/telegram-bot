@@ -107,6 +107,12 @@ def _parse_send_times(
     return tuple(sorted(slots)) if slots else default
 
 
+def _parse_single_time(raw: str, default: tuple[int, int]) -> tuple[int, int]:
+    """Parse a single HH:MM (or HHhMM) schedule time into a (hour, minute) tuple."""
+    parsed = _parse_send_times(raw, default=(default,))
+    return parsed[0]
+
+
 def _parse_vocab_topic(raw: str, default: str = "mixed") -> str:
     """Normalize configured vocabulary topic name."""
     cleaned = raw.strip().lower().replace("-", "_").replace(" ", "_")
@@ -232,6 +238,23 @@ class MorningBriefingConfig:
 
 
 @dataclass(frozen=True)
+class StudyCoachConfig:
+    enabled: bool = True
+    morning_time: tuple[int, int] = (8, 0)
+    afternoon_time: tuple[int, int] = (15, 0)
+    evening_time: tuple[int, int] = (20, 30)
+    weekly_day: int = 6  # 0=Mon .. 6=Sun
+    weekly_time: tuple[int, int] = (10, 0)
+    weekly_questions: int = 6
+    roadmap_lessons: int = 20
+    timezone: str = "Asia/Ho_Chi_Minh"
+    check_interval: int = 60
+    gemini_api_key: str = ""
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+    study_data_json: str = ""
+
+
+@dataclass(frozen=True)
 class Settings:
     telegram_token: str
     telegram_chat_id: str
@@ -243,6 +266,7 @@ class Settings:
     lunar_calendar: LunarCalendarConfig = field(default_factory=LunarCalendarConfig)
     weather: WeatherConfig = field(default_factory=WeatherConfig)
     morning_briefing: MorningBriefingConfig = field(default_factory=MorningBriefingConfig)
+    study_coach: StudyCoachConfig = field(default_factory=StudyCoachConfig)
     state_file: str = ".bot_state.json"
     bot_state_json: str = ""
     telegram_webhook_secret: str = ""
@@ -318,6 +342,14 @@ class Settings:
         briefing_send_minute = max(0, min(59, int(_env("BRIEFING_SEND_MINUTE", "0"))))
         briefing_check_interval = max(60, int(_env("BRIEFING_CHECK_INTERVAL", "60")))
         briefing_max_news = max(1, min(12, int(_env("BRIEFING_MAX_NEWS", "5"))))
+        study_morning_time = _parse_single_time(_env("STUDY_MORNING_TIME", "08:00"), (8, 0))
+        study_afternoon_time = _parse_single_time(_env("STUDY_AFTERNOON_TIME", "15:00"), (15, 0))
+        study_evening_time = _parse_single_time(_env("STUDY_EVENING_TIME", "20:30"), (20, 30))
+        study_weekly_day = max(0, min(6, int(_env("STUDY_WEEKLY_DAY", "6"))))
+        study_weekly_time = _parse_single_time(_env("STUDY_WEEKLY_TIME", "10:00"), (10, 0))
+        study_weekly_questions = max(3, min(15, int(_env("STUDY_WEEKLY_QUESTIONS", "6"))))
+        study_roadmap_lessons = max(5, min(30, int(_env("STUDY_ROADMAP_LESSONS", "20"))))
+        study_check_interval = max(60, int(_env("STUDY_CHECK_INTERVAL", "60")))
         gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
         gemini_model = _env("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
@@ -404,6 +436,21 @@ class Settings:
                 include_news=_env_bool("BRIEFING_INCLUDE_NEWS", True),
                 include_reminders=_env_bool("BRIEFING_INCLUDE_REMINDERS", True),
                 suppress_individual=_env_bool("BRIEFING_SUPPRESS_INDIVIDUAL", True),
+            ),
+            study_coach=StudyCoachConfig(
+                enabled=_env_bool("STUDY_ENABLED", True),
+                morning_time=study_morning_time,
+                afternoon_time=study_afternoon_time,
+                evening_time=study_evening_time,
+                weekly_day=study_weekly_day,
+                weekly_time=study_weekly_time,
+                weekly_questions=study_weekly_questions,
+                roadmap_lessons=study_roadmap_lessons,
+                timezone=_env("STUDY_TIMEZONE", "Asia/Ho_Chi_Minh"),
+                check_interval=study_check_interval,
+                gemini_api_key=gemini_api_key,
+                gemini_model=gemini_model,
+                study_data_json=os.getenv("STUDY_DATA", "").strip(),
             ),
             state_file=state_file,
             bot_state_json=os.getenv("BOT_STATE_JSON", "").strip(),

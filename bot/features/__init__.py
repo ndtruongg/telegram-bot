@@ -13,6 +13,7 @@ from bot.features.lunar_calendar import LunarCalendarFeature
 from bot.features.morning_briefing import MorningBriefingFeature
 from bot.features.morning_news import MorningNewsFeature
 from bot.features.reminders import RemindersFeature
+from bot.features.study_coach import StudyCoachFeature
 from bot.features.weather import WeatherFeature
 
 
@@ -103,6 +104,16 @@ def load_features(
                 state_store=state_store,
                 github_vars=github_vars,
                 suppress_morning_digest=suppress_individual and briefing_cfg.include_weather,
+            )
+        )
+
+    if settings.study_coach.enabled or include_disabled:
+        features.append(
+            StudyCoachFeature(
+                telegram=telegram,
+                config=settings.study_coach,
+                state_store=state_store,
+                github_vars=github_vars,
             )
         )
 
