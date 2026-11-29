@@ -250,6 +250,53 @@ class TestStudyGenerator(unittest.TestCase):
         with self.assertRaises(StudyGeneratorError):
             generate_roadmap("Godot 4", api_key="")
 
+    def test_fallback_chain_retries_429_and_fails_fast_on_401(self) -> None:
+        from bot.config import FALLBACK_GEMINI_MODELS, build_gemini_model_candidates
+
+        candidates = build_gemini_model_candidates("")
+        self.assertEqual(tuple(candidates), FALLBACK_GEMINI_MODELS)
+        self.assertEqual(candidates[0], "gemini-3.8-flash")
+        self.assertEqual(candidates[-1], "gemini-2.5-flash-lite")
+
+        # 429 on newest model falls back to 2nd model (gemini-3.6-flash)
+        resp_429 = MagicMock(status_code=429, text="quota exceeded")
+        resp_ok = MagicMock(status_code=200)
+        resp_ok.json.return_value = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "text": json.dumps(
+                                    {
+                                        "lessons": [
+                                            {"title": "L1", "focus": "F1"},
+                                            {"title": "L2", "focus": "F2"},
+                                            {"title": "L3", "focus": "F3"},
+                                        ]
+                                    }
+                                )
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+        session = MagicMock()
+        session.post.side_effect = [resp_429, resp_ok]
+        roadmap = generate_roadmap("Godot 4", api_key="fake-key", num_lessons=3, session=session)
+        self.assertEqual(len(roadmap), 3)
+        self.assertEqual(session.post.call_count, 2)
+        self.assertIn("gemini-3.8-flash", session.post.call_args_list[0].args[0])
+        self.assertIn("gemini-3.6-flash", session.post.call_args_list[1].args[0])
+
+        # 401 auth error stops immediately without trying all 6 fallback models
+        session_auth = MagicMock()
+        session_auth.post.return_value = MagicMock(status_code=401, text="invalid api key")
+        with self.assertRaises(StudyGeneratorError):
+            generate_roadmap("Godot 4", api_key="bad-key", num_lessons=3, session=session_auth)
+        self.assertEqual(session_auth.post.call_count, 1)
+
     def test_generate_roadmap_and_daily_and_weekly_with_mock_http(self) -> None:
         def _make_resp(obj: Any) -> MagicMock:
             resp = MagicMock()

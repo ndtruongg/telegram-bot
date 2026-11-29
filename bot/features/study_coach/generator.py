@@ -9,6 +9,12 @@ from typing import Any, Sequence
 
 import requests
 
+from bot.config import (
+    DEFAULT_GEMINI_MODEL,
+    FALLBACK_GEMINI_MODELS,
+    RETRYABLE_GEMINI_HTTP_STATUSES,
+    build_gemini_model_candidates,
+)
 from bot.features.study_coach.models import (
     DailyPackage,
     QuizQuestion,
@@ -20,11 +26,6 @@ from bot.features.study_coach.models import (
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-)
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _ALLOWED_HTML_TAGS = {"b", "i", "u", "s", "code", "pre", "blockquote"}
@@ -53,12 +54,7 @@ def sanitize_telegram_html(text: str) -> str:
 
 
 def _candidate_models(preferred: str) -> list[str]:
-    models: list[str] = []
-    for candidate in (preferred, *FALLBACK_GEMINI_MODELS):
-        name = (candidate or "").strip()
-        if name and name not in models:
-            models.append(name)
-    return models
+    return build_gemini_model_candidates(preferred)
 
 
 def _call_gemini_json(
@@ -101,12 +97,26 @@ def _call_gemini_json(
             )
             if response.status_code != 200:
                 last_error = f"Gemini HTTP {response.status_code}: {response.text[:250]}"
+                if response.status_code in (401, 403):
+                    logger.error(
+                        "Gemini API từ chối xác thực (%s) — dừng thử các model dự phòng.",
+                        response.status_code,
+                    )
+                    break
+                if response.status_code in RETRYABLE_GEMINI_HTTP_STATUSES:
+                    logger.warning(
+                        "Gemini model '%s' trả về lỗi %s, tự động thử model dự phòng kế tiếp.",
+                        candidate_model,
+                        response.status_code,
+                    )
+                    continue
                 logger.warning(
-                    "Gemini model '%s' trả về lỗi %s, thử model dự phòng nếu có.",
+                    "Gemini model '%s' trả về lỗi %s không thể retry: %s",
                     candidate_model,
                     response.status_code,
+                    response.text[:200],
                 )
-                continue
+                break
 
             data = response.json()
             candidates = data.get("candidates") or []

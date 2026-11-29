@@ -10,6 +10,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from bot.config import (
+    DEFAULT_GEMINI_MODEL,
     GoldPriceConfig,
     MorningBriefingConfig,
     MorningNewsConfig,
@@ -129,7 +130,7 @@ class MorningBriefingFeature(BaseFeature):
             lambda articles: summarize_with_gemini(
                 articles,
                 api_key=self._news_config.gemini_api_key if self._news_config else "",
-                model=self._news_config.gemini_model if self._news_config else "gemini-3.5-flash-lite",
+                model=self._news_config.gemini_model if self._news_config else DEFAULT_GEMINI_MODEL,
                 max_highlights=self._config.max_news_items,
             )
         )

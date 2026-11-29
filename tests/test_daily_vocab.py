@@ -261,7 +261,7 @@ class TestDailyVocabGenerator(unittest.TestCase):
         self.assertEqual([i.term for i in batch.items], ["refactor"])
         self.assertEqual(session.post.call_count, 2)
         self.assertIn("gemini-2.5-flash", session.post.call_args_list[0].args[0])
-        self.assertIn("gemini-3.5-flash-lite", session.post.call_args_list[1].args[0])
+        self.assertIn("gemini-3.8-flash", session.post.call_args_list[1].args[0])
 
     def test_fallback_handles_exhausted_topic_bank(self) -> None:
         all_it = [item.term for item in FALLBACK_VOCAB_BANK["it"]]

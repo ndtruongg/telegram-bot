@@ -18,7 +18,26 @@ DEFAULT_LUNAR_MOON_LEAD_DAYS: tuple[int, ...] = (1, 0)
 
 DEFAULT_VOCAB_SEND_TIMES: tuple[tuple[int, int], ...] = ((8, 0), (20, 0))
 DEFAULT_VOCAB_TOPICS: tuple[str, ...] = ("it", "communication", "ielts", "mixed")
-DEFAULT_GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_MODEL: str = "gemini-3.8-flash"
+FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+)
+RETRYABLE_GEMINI_HTTP_STATUSES: frozenset[int] = frozenset({404, 429, 500, 502, 503, 504})
+
+
+def build_gemini_model_candidates(preferred: str = "") -> list[str]:
+    """Return ordered unique Gemini model candidates (newest free-tier first, older fallbacks next)."""
+    primary = (preferred or "").strip().removeprefix("models/").strip() or DEFAULT_GEMINI_MODEL
+    candidates: list[str] = [primary]
+    for fallback in FALLBACK_GEMINI_MODELS:
+        if fallback not in candidates:
+            candidates.append(fallback)
+    return candidates
 
 
 def _load_dotenv(env_path: Path) -> None:

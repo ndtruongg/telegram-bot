@@ -10,16 +10,17 @@ from typing import Any
 
 import requests
 
+from bot.config import (
+    DEFAULT_GEMINI_MODEL,
+    FALLBACK_GEMINI_MODELS,
+    RETRYABLE_GEMINI_HTTP_STATUSES,
+    build_gemini_model_candidates,
+)
 from bot.features.morning_news.rss import NewsArticle
 
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-)
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
@@ -176,12 +177,7 @@ def build_rss_fallback_digest(
 
 
 def _normalize_model_candidates(model: str) -> list[str]:
-    primary = model.strip().removeprefix("models/").strip() or DEFAULT_GEMINI_MODEL
-    candidates: list[str] = [primary]
-    for fallback in FALLBACK_GEMINI_MODELS:
-        if fallback not in candidates:
-            candidates.append(fallback)
-    return candidates
+    return build_gemini_model_candidates(model)
 
 
 def summarize_with_gemini(
@@ -226,14 +222,14 @@ def summarize_with_gemini(
         endpoint = f"{GEMINI_API_BASE}/{candidate_model}:generateContent"
         try:
             response = client.post(endpoint, headers=headers, json=body, timeout=timeout)
-            if response.status_code == 404 and idx + 1 < len(candidates):
+            if response.status_code in RETRYABLE_GEMINI_HTTP_STATUSES and idx + 1 < len(candidates):
                 logger.warning(
-                    "Model Gemini '%s' trả về HTTP 404 (đã ngừng hỗ trợ hoặc không tồn tại), "
-                    "tự động thử sang '%s'.",
+                    "Model Gemini '%s' trả về HTTP %s, tự động chuyển sang '%s'.",
                     candidate_model,
+                    response.status_code,
                     candidates[idx + 1],
                 )
-                last_http_status = 404
+                last_http_status = response.status_code
                 continue
 
             if response.status_code != 200:
