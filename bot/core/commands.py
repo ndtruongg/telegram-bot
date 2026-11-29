@@ -9,6 +9,12 @@ from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
+_LEADING_INVISIBLE_CHARS = "\u200b\u200c\u200d\u2060\ufeff"
+
+
+def _clean_leading(text: str) -> str:
+    return text.lstrip(" \t\r\n" + _LEADING_INVISIBLE_CHARS).rstrip()
+
 
 @dataclass(frozen=True)
 class CommandContext:
@@ -129,9 +135,25 @@ class CommandRouter:
         ]
 
     @staticmethod
+    def is_command_text(text: str, entities: Any = None) -> bool:
+        """Return True if a Telegram message is a slash command (by leading '/' or bot_command entity)."""
+        cleaned = _clean_leading(text)
+        if cleaned.startswith("/"):
+            return True
+        if isinstance(entities, list):
+            for entity in entities:
+                if (
+                    isinstance(entity, dict)
+                    and entity.get("type") == "bot_command"
+                    and entity.get("offset") == 0
+                ):
+                    return True
+        return False
+
+    @staticmethod
     def parse_command(text: str) -> tuple[str, str] | None:
         """Extract ``(normalized_command, args)`` from a slash message, or None if not a command."""
-        stripped = text.strip()
+        stripped = _clean_leading(text)
         if not stripped.startswith("/"):
             return None
 
@@ -172,19 +194,29 @@ class CommandRouter:
             logger.warning("Bỏ qua tin nhắn từ chat_id không được phép: %s", chat_id)
             return None
 
+        sender = message.get("from")
+        if isinstance(sender, dict) and sender.get("is_bot") is True:
+            return None
+
+        entities = message.get("entities")
         parsed = self.parse_command(text)
         if parsed is None:
-            if self._fallback_handler is None or not text.strip():
+            # Never fall through to AI chat if the message looks like a slash command
+            if self.is_command_text(text, entities=entities):
+                return (
+                    chat_id,
+                    "❓ Cú pháp lệnh chưa đúng. Gõ /help để xem danh sách lệnh hỗ trợ.",
+                )
+            if self._fallback_handler is None or not _clean_leading(text):
                 return None
             raw_update_id = update.get("update_id")
             update_id = raw_update_id if isinstance(raw_update_id, int) else None
-            sender = message.get("from")
             user_name = ""
             if isinstance(sender, dict):
                 user_name = str(sender.get("first_name") or sender.get("username") or "").strip()
             msg_ctx = MessageContext(
                 chat_id=chat_id,
-                text=text.strip(),
+                text=_clean_leading(text),
                 update_id=update_id,
                 user_name=user_name,
             )

@@ -16,6 +16,7 @@ from bot.config import AIChatConfig, Settings
 from bot.core.commands import CommandContext, CommandRouter
 from bot.core.state import StateStore
 from bot.core.telegram_client import TelegramClient
+from bot.core.webhook import process_webhook_request, reset_webhook_dedup_cache
 from bot.features.ai_chat import AIChatFeature
 from bot.features.ai_chat.client import GeminiChatClient, GeminiChatError
 from bot.features.ai_chat.formatter import markdown_to_telegram_html, strip_html_tags
@@ -399,6 +400,72 @@ class TestAIChatFeatureAndRouter(unittest.TestCase):
         )
         assert res is not None
         self.assertIn("GEMINI_API_KEY", res[1])
+
+    def test_slash_commands_never_trigger_ai_and_webhook_dedups_update_id(self) -> None:
+        # No Gemini responses configured: any accidental AI call would raise AssertionError
+        router, telegram, _, invoked = self._build_router_with_chat(responses=[])
+
+        for idx, text in enumerate(("/weather", "/weather@MyBot", "\u200b/weather Hà Nội"), start=300):
+            res = router.handle_update(
+                {
+                    "update_id": idx,
+                    "message": {
+                        "chat": {"id": 111},
+                        "text": text,
+                        "entities": [{"type": "bot_command", "offset": 0, "length": 8}],
+                    },
+                },
+                allowed_chat_id="111",
+            )
+            self.assertIsNotNone(res)
+            assert res is not None
+            self.assertIn("Thời tiết HCM", res[1])
+        self.assertEqual(telegram.actions, [])
+        self.assertEqual(len(invoked), 3)
+
+        # Malformed slash command must not fall through to AI
+        bad_slash = router.handle_update(
+            {"update_id": 310, "message": {"chat": {"id": 111}, "text": "/ weather"}},
+            allowed_chat_id="111",
+        )
+        assert bad_slash is not None
+        self.assertIn("Cú pháp lệnh chưa đúng", bad_slash[1])
+        self.assertEqual(telegram.actions, [])
+
+        # Bot-authored messages are ignored
+        bot_msg = router.handle_update(
+            {
+                "update_id": 311,
+                "message": {
+                    "chat": {"id": 111},
+                    "from": {"is_bot": True},
+                    "text": "xin chào",
+                },
+            },
+            allowed_chat_id="111",
+        )
+        self.assertIsNone(bot_msg)
+
+        # Webhook deduplicates repeated update_id for slash commands
+        reset_webhook_dedup_cache()
+        with patch.dict(
+            os.environ,
+            {"TELEGRAM_TOKEN": "tok", "TELEGRAM_CHAT_ID": "111"},
+            clear=True,
+        ):
+            settings = Settings.load(env_file="nonexistent.env")
+        body = json.dumps(
+            {"update_id": 9999, "message": {"chat": {"id": 111}, "text": "/weather"}}
+        ).encode("utf-8")
+        status1, payload1 = process_webhook_request(
+            body, {}, settings=settings, telegram=telegram, router=router  # type: ignore[arg-type]
+        )
+        status2, payload2 = process_webhook_request(
+            body, {}, settings=settings, telegram=telegram, router=router  # type: ignore[arg-type]
+        )
+        self.assertEqual((status1, payload1), (200, {"ok": True}))
+        self.assertEqual((status2, payload2), (200, {"ok": True, "duplicate": True}))
+        self.assertEqual(len(telegram.messages), 1)
 
     def test_dispatcher_unknown_tool_and_settings_load(self) -> None:
         router = CommandRouter()

@@ -116,6 +116,9 @@ class AIChatFeature(BaseFeature):
         return "\n".join(parts)
 
     def _handle_free_text(self, ctx: MessageContext) -> str | None:
+        if CommandRouter.is_command_text(ctx.text):
+            return None
+
         session = self._memory.load()
         if not session.enabled:
             return None

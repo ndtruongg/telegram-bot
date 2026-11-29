@@ -23,6 +23,29 @@ logger = logging.getLogger(__name__)
 _CRON_LOCK = threading.Lock()
 _CRON_LAST_RUN_AT: dict[str, float] = {}
 _INTERVAL_GRACE_SECONDS = 5.0
+_WEBHOOK_DEDUP_LOCK = threading.Lock()
+_RECENT_WEBHOOK_UPDATE_IDS: list[int] = []
+_MAX_RECENT_UPDATE_IDS = 256
+
+
+def reset_webhook_dedup_cache() -> None:
+    """Clear in-memory processed webhook update_id cache (primarily useful for tests)."""
+    with _WEBHOOK_DEDUP_LOCK:
+        _RECENT_WEBHOOK_UPDATE_IDS.clear()
+
+
+def _claim_webhook_update_id(update: dict[str, Any]) -> bool:
+    """Return True if this update_id has not been processed yet in this runtime."""
+    raw_id = update.get("update_id")
+    if not isinstance(raw_id, int):
+        return True
+    with _WEBHOOK_DEDUP_LOCK:
+        if raw_id in _RECENT_WEBHOOK_UPDATE_IDS:
+            return False
+        _RECENT_WEBHOOK_UPDATE_IDS.append(raw_id)
+        if len(_RECENT_WEBHOOK_UPDATE_IDS) > _MAX_RECENT_UPDATE_IDS:
+            del _RECENT_WEBHOOK_UPDATE_IDS[: len(_RECENT_WEBHOOK_UPDATE_IDS) - _MAX_RECENT_UPDATE_IDS]
+        return True
 
 
 def build_github_vars_client(settings: Settings) -> GitHubVariablesClient | None:
@@ -131,6 +154,10 @@ def process_webhook_request(
 
     if not isinstance(update, dict):
         return 400, {"ok": False, "error": "Payload must be a JSON object"}
+
+    if not _claim_webhook_update_id(update):
+        logger.info("Bỏ qua webhook update_id trùng lặp: %s", update.get("update_id"))
+        return 200, {"ok": True, "duplicate": True}
 
     active_telegram = telegram or TelegramClient(
         token=active_settings.telegram_token,
