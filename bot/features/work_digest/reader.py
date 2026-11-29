@@ -298,3 +298,145 @@ class TelethonGroupReader:
             return batches, my_display_name
         finally:
             await client.disconnect()
+
+    def search_group_messages(
+        self,
+        group_ids: list[int],
+        query: str,
+        *,
+        limit_per_group: int = 8,
+        since: datetime | None = None,
+    ) -> list[GroupBatch]:
+        """Search messages across specified groups using Telegram server-side search (read-only)."""
+        if not self.is_configured:
+            raise RuntimeError(
+                "Thiếu cấu hình TELETHON_API_ID, TELETHON_API_HASH hoặc TELETHON_SESSION."
+            )
+        clean_query = (query or "").strip()
+        if not clean_query:
+            return []
+        return _run_coro_sync(
+            self._search_group_messages_async(
+                group_ids=group_ids,
+                query=clean_query,
+                limit_per_group=max(1, min(30, limit_per_group)),
+                since=since,
+            )
+        )
+
+    async def _search_group_messages_async(
+        self,
+        *,
+        group_ids: list[int],
+        query: str,
+        limit_per_group: int,
+        since: datetime | None,
+    ) -> list[GroupBatch]:
+        since_utc: datetime | None = None
+        if since is not None:
+            since_utc = (
+                since.astimezone(timezone.utc)
+                if since.tzinfo is not None
+                else since.replace(tzinfo=timezone.utc)
+            )
+
+        client = self._create_client()
+        await client.connect()
+        try:
+            if not await client.is_user_authorized():
+                raise RuntimeError(
+                    "TELETHON_SESSION đã hết hạn hoặc không hợp lệ. "
+                    "Hãy chạy lại scripts/telethon_login.py để tạo session mới."
+                )
+
+            dialog_map: dict[int, tuple[str, str, Any]] = {}
+            async for dialog in client.iter_dialogs():
+                if dialog.is_group or dialog.is_channel:
+                    entity = dialog.entity
+                    username = str(getattr(entity, "username", "") or "").strip()
+                    dialog_map[int(dialog.id)] = (
+                        str(dialog.name or f"Group {dialog.id}").strip(),
+                        username,
+                        entity,
+                    )
+
+            batches: list[GroupBatch] = []
+            for gid in group_ids:
+                info = dialog_map.get(gid)
+                if info is not None:
+                    title, username, entity = info
+                else:
+                    try:
+                        entity = await client.get_entity(gid)
+                        title = str(getattr(entity, "title", None) or f"Group {gid}").strip()
+                        username = str(getattr(entity, "username", "") or "").strip()
+                    except Exception as exc:
+                        logger.warning("Không thể truy cập nhóm %s khi tìm kiếm: %s", gid, exc)
+                        batches.append(
+                            GroupBatch(
+                                group_id=gid,
+                                group_title=f"Group {gid}",
+                                messages=(),
+                                error=f"Không tìm thấy hoặc không có quyền đọc nhóm {gid}.",
+                            )
+                        )
+                        continue
+
+                try:
+                    collected: list[GroupMessage] = []
+                    async for msg in client.iter_messages(
+                        entity,
+                        search=query,
+                        limit=limit_per_group * 2,
+                    ):
+                        msg_date = getattr(msg, "date", None)
+                        if msg_date is not None and since_utc is not None:
+                            msg_utc = (
+                                msg_date.astimezone(timezone.utc)
+                                if msg_date.tzinfo is not None
+                                else msg_date.replace(tzinfo=timezone.utc)
+                            )
+                            if msg_utc < since_utc:
+                                break
+                        text = str(getattr(msg, "message", "") or "").strip()
+                        if not text:
+                            continue
+                        sender = await msg.get_sender()
+                        if bool(getattr(sender, "bot", False)):
+                            continue
+                        msg_id = int(getattr(msg, "id", 0) or 0)
+                        collected.append(
+                            GroupMessage(
+                                group_id=gid,
+                                group_title=title,
+                                message_id=msg_id,
+                                sender_name=_format_sender_name(sender),
+                                timestamp=msg_date or datetime.now(timezone.utc),
+                                text=text,
+                                link=build_message_link(gid, msg_id, username=username),
+                            )
+                        )
+                        if len(collected) >= limit_per_group:
+                            break
+
+                    batches.append(
+                        GroupBatch(
+                            group_id=gid,
+                            group_title=title,
+                            messages=tuple(collected),
+                        )
+                    )
+                except Exception as exc:
+                    logger.exception("Lỗi tìm kiếm trong nhóm '%s' (%s)", title, gid)
+                    batches.append(
+                        GroupBatch(
+                            group_id=gid,
+                            group_title=title,
+                            messages=(),
+                            error=f"Lỗi tìm kiếm trong nhóm {title}: {exc}",
+                        )
+                    )
+
+            return batches
+        finally:
+            await client.disconnect()

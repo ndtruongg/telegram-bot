@@ -182,6 +182,24 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
             "properties": {},
         },
     },
+    {
+        "name": "search_work_messages",
+        "description": "Tìm kiếm tin nhắn theo từ khóa (mã ticket, tên tính năng, người, chủ đề...) xuyên suốt lịch sử các nhóm Telegram công việc đang theo dõi.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {
+                    "type": "STRING",
+                    "description": "Từ khóa cần tìm (ví dụ 'TS-6535', 'golive', 'grooming', 'Redis').",
+                },
+                "days": {
+                    "type": "INTEGER",
+                    "description": "Giới hạn số ngày gần nhất (tuỳ chọn; bỏ trống để tìm trong toàn bộ lịch sử).",
+                },
+            },
+            "required": ["query"],
+        },
+    },
 ]
 
 
@@ -285,6 +303,20 @@ class BotToolDispatcher:
 
         if name == "list_work_groups":
             return self._invoke("work_groups")
+
+        if name == "search_work_messages":
+            query = str(args.get("query") or "").strip()
+            if not query:
+                return "Thiếu từ khóa cần tìm."
+            days = args.get("days")
+            prefix = ""
+            if days is not None:
+                try:
+                    d = max(1, min(365, int(days)))
+                    prefix = f"{d}d "
+                except (TypeError, ValueError):
+                    pass
+            return self._invoke("work_search", f"{prefix}{query}".strip())
 
         return f"Không hỗ trợ công cụ '{name}'."
 

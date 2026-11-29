@@ -15,7 +15,11 @@ from bot.core.feature import BaseFeature
 from bot.core.github_vars import GitHubVariablesClient
 from bot.core.state import StateStore
 from bot.core.telegram_client import TelegramClient
-from bot.features.work_digest.formatter import format_groups_list, format_work_digest
+from bot.features.work_digest.formatter import (
+    format_groups_list,
+    format_search_results,
+    format_work_digest,
+)
 from bot.features.work_digest.models import GroupBatch, TelegramGroupInfo, WorkDigestReport
 from bot.features.work_digest.reader import TelethonGroupReader
 from bot.features.work_digest.summarizer import summarize_work_batches
@@ -23,6 +27,7 @@ from bot.features.work_digest.summarizer import summarize_work_batches
 logger = logging.getLogger(__name__)
 
 _HOURS_RE = re.compile(r"^(\d{1,3})\s*(?:h|giờ|gio|hour|hours)?$", re.IGNORECASE)
+_SEARCH_WINDOW_RE = re.compile(r"^(\d{1,3})\s*(d|ngày|ngay|h|giờ|gio)$", re.IGNORECASE)
 
 
 class WorkDigestFeature(BaseFeature):
@@ -273,6 +278,12 @@ class WorkDigestFeature(BaseFeature):
             usage="/work_remove <group_id>",
             handler=self._handle_work_remove_command,
         )
+        router.register(
+            command="work_search",
+            description="Tìm kiếm tin nhắn theo từ khóa trong các nhóm công việc",
+            usage="/work_search [7d] <từ khóa>",
+            handler=self._handle_work_search_command,
+        )
 
     def _parse_work_args(self, raw_args: str) -> tuple[int | None, str]:
         """Parse optional ``<hours>h`` and/or group name filter from `/work` arguments."""
@@ -360,3 +371,53 @@ class WorkDigestFeature(BaseFeature):
         if not ok and warn:
             reply += f"\n⚠️ {html.escape(warn)}"
         return reply
+
+    def _parse_search_args(self, raw_args: str) -> tuple[timedelta | None, str, str]:
+        """Parse optional leading window (e.g. ``7d``, ``48h``) and keyword query."""
+        tokens = raw_args.strip().split()
+        if not tokens:
+            return None, "", "toàn bộ lịch sử"
+        if len(tokens) >= 2:
+            match = _SEARCH_WINDOW_RE.match(tokens[0])
+            if match:
+                amount = max(1, min(365, int(match.group(1))))
+                unit = match.group(2).lower()
+                query = " ".join(tokens[1:]).strip()
+                if unit in {"h", "giờ", "gio"}:
+                    return timedelta(hours=amount), query, f"{amount}h qua"
+                return timedelta(days=amount), query, f"{amount} ngày qua"
+        return None, raw_args.strip(), "toàn bộ lịch sử"
+
+    def _handle_work_search_command(self, ctx: CommandContext) -> str:
+        if not self._reader.is_configured:
+            return self._not_configured_message()
+
+        window, query, scope_label = self._parse_search_args(ctx.args)
+        if not query:
+            return (
+                "❓ Thiếu từ khóa tìm kiếm.\n"
+                "Cách dùng:\n"
+                "• <code>/work_search TS-6535</code> — tìm trong toàn bộ lịch sử các nhóm\n"
+                "• <code>/work_search 7d golive</code> — chỉ tìm trong 7 ngày gần nhất"
+            )
+
+        group_ids = self.get_tracked_group_ids(refresh_from_github=True)
+        if not group_ids:
+            return (
+                "📂 <b>Chưa có nhóm công việc nào được theo dõi.</b>\n"
+                "Gõ <code>/work_groups</code> và dùng <code>/work_add &lt;group_id&gt;</code> trước."
+            )
+
+        tz = self._get_timezone()
+        since = (self._now_provider(tz) - window) if window is not None else None
+        try:
+            batches = self._reader.search_group_messages(
+                group_ids=group_ids,
+                query=query,
+                limit_per_group=8,
+                since=since,
+            )
+            return format_search_results(query, batches, tz, scope_label=scope_label)
+        except Exception as exc:
+            logger.exception("Lỗi khi tìm kiếm /work_search '%s'.", query)
+            return f"⚠️ Không thể tìm kiếm lúc này: {html.escape(str(exc))}"

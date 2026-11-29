@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import html
+import re
+from zoneinfo import ZoneInfo
 
-from bot.features.work_digest.models import TelegramGroupInfo, WorkDigestReport
+from bot.features.work_digest.models import GroupBatch, TelegramGroupInfo, WorkDigestReport
 
 
 _DIVIDER = "───────────────"
@@ -119,3 +121,91 @@ def format_groups_list(
     lines.append("")
     lines.append("💡 <i>Thêm nhóm: <code>/work_add &lt;group_id&gt;</code> • Bỏ nhóm: <code>/work_remove &lt;group_id&gt;</code></i>")
     return "\n".join(lines)
+
+
+def _highlight_snippet(text: str, query: str, max_chars: int = 180) -> str:
+    """Create a compact HTML-escaped snippet centered around ``query`` with bold match highlighting."""
+    compact = " ".join(text.split())
+    clean_query = query.strip()
+    if len(compact) > max_chars:
+        pos = compact.lower().find(clean_query.lower()) if clean_query else -1
+        if pos == -1:
+            compact = compact[: max_chars - 3].rstrip() + "..."
+        else:
+            half = max_chars // 2
+            start = max(0, pos - half)
+            end = min(len(compact), start + max_chars)
+            if end - start < max_chars:
+                start = max(0, end - max_chars)
+            prefix = "..." if start > 0 else ""
+            suffix = "..." if end < len(compact) else ""
+            compact = prefix + compact[start:end].strip() + suffix
+
+    escaped = html.escape(compact)
+    if not clean_query:
+        return escaped
+    escaped_query = html.escape(clean_query)
+    return re.sub(
+        re.escape(escaped_query),
+        lambda m: f"<b>{m.group(0)}</b>",
+        escaped,
+        flags=re.IGNORECASE,
+    )
+
+
+def format_search_results(
+    query: str,
+    batches: list[GroupBatch],
+    tz: ZoneInfo,
+    *,
+    scope_label: str = "toàn bộ lịch sử",
+) -> str:
+    """Format multi-group keyword search results into scannable per-group Telegram HTML cards."""
+    matched_batches = [b for b in batches if b.messages]
+    errors = [b.error for b in batches if b.error]
+    total_matches = sum(len(b.messages) for b in matched_batches)
+
+    blocks: list[str] = [
+        "\n".join(
+            [
+                f'🔍 <b>KẾT QUẢ TÌM KIẾM: "{html.escape(query)}"</b>',
+                f"💬 {total_matches} kết quả trong {len(matched_batches)}/{len(batches)} nhóm  •  ⏱ {html.escape(scope_label)}",
+                _DIVIDER,
+            ]
+        )
+    ]
+
+    if not matched_batches:
+        blocks.append(
+            f'ℹ️ Không tìm thấy tin nhắn nào khớp với <code>{html.escape(query)}</code> '
+            f"trong các nhóm đang theo dõi."
+        )
+    else:
+        for idx, batch in enumerate(matched_batches, start=1):
+            title = html.escape(batch.group_title)
+            header = f"<b>{idx}. {title}</b>  •  <i>{len(batch.messages)} kết quả</i>"
+            item_lines: list[str] = []
+            for msg in batch.messages:
+                local_ts = (
+                    msg.timestamp.astimezone(tz)
+                    if msg.timestamp.tzinfo is not None
+                    else msg.timestamp
+                )
+                ts_str = local_ts.strftime("%d/%m %H:%M")
+                sender = html.escape(msg.sender_name)
+                snippet_html = _highlight_snippet(msg.text, query)
+                link_part = (
+                    f'  •  <a href="{html.escape(msg.link, quote=True)}">Xem tin ↗</a>'
+                    if msg.link
+                    else ""
+                )
+                item_lines.append(
+                    f"• <i>{ts_str} • {sender}</i>{link_part}\n  {snippet_html}"
+                )
+            blocks.append(f"{header}\n<blockquote>" + "\n\n".join(item_lines) + "</blockquote>")
+
+    if errors:
+        err_lines = "\n".join(f"• {html.escape(err)}" for err in errors)
+        blocks.append(f"⚠️ <b>Cảnh báo khi tìm kiếm:</b>\n<blockquote>{err_lines}</blockquote>")
+
+    return "\n\n".join(blocks)

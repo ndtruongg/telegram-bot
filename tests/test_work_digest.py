@@ -15,7 +15,11 @@ from bot.core.commands import CommandRouter
 from bot.core.state import StateStore
 from bot.features.ai_chat.tools import BotToolDispatcher
 from bot.features.work_digest.feature import WorkDigestFeature
-from bot.features.work_digest.formatter import format_groups_list, format_work_digest
+from bot.features.work_digest.formatter import (
+    format_groups_list,
+    format_search_results,
+    format_work_digest,
+)
 from bot.features.work_digest.models import (
     GroupBatch,
     GroupMessage,
@@ -44,6 +48,7 @@ class FakeReader:
         self._batches = batches or []
         self._my_display_name = my_display_name
         self.fetch_calls: list[dict] = []
+        self.search_calls: list[dict] = []
 
     @property
     def is_configured(self) -> bool:
@@ -70,6 +75,37 @@ class FakeReader:
         )
         selected = [b for b in self._batches if b.group_id in set(group_ids)]
         return selected, self._my_display_name
+
+    def search_group_messages(
+        self,
+        group_ids: list[int],
+        query: str,
+        *,
+        limit_per_group: int = 8,
+        since: datetime | None = None,
+    ) -> list[GroupBatch]:
+        self.search_calls.append(
+            {
+                "group_ids": list(group_ids),
+                "query": query,
+                "limit_per_group": limit_per_group,
+                "since": since,
+            }
+        )
+        q = query.lower()
+        results: list[GroupBatch] = []
+        for batch in self._batches:
+            if batch.group_id not in set(group_ids):
+                continue
+            matched = tuple(m for m in batch.messages if q in m.text.lower())[:limit_per_group]
+            results.append(
+                GroupBatch(
+                    group_id=batch.group_id,
+                    group_title=batch.group_title,
+                    messages=matched,
+                )
+            )
+        return results
 
 
 class FakeResponse:
@@ -368,6 +404,66 @@ class WorkDigestFeatureTests(unittest.TestCase):
         )
         self.assertIn("Chưa có nhóm nào", text)
         self.assertIn("-100333", text)
+
+    def test_work_search_command_and_ai_tool(self) -> None:
+        ts = datetime(2026, 11, 29, 9, 0, tzinfo=timezone.utc)
+        reader = FakeReader(
+            batches=[
+                GroupBatch(
+                    group_id=-100111,
+                    group_title="[VUIHOC] Dev Team ONLY",
+                    messages=(
+                        GroupMessage(
+                            group_id=-100111,
+                            group_title="[VUIHOC] Dev Team ONLY",
+                            message_id=77,
+                            sender_name="Minh",
+                            timestamp=ts,
+                            text="Đã golive ticket TS-6535 thành công",
+                            link="https://t.me/c/111/77",
+                        ),
+                        GroupMessage(
+                            group_id=-100111,
+                            group_title="[VUIHOC] Dev Team ONLY",
+                            message_id=78,
+                            sender_name="Lan",
+                            timestamp=ts,
+                            text="Hôm nay ăn gì mọi người",
+                            link="https://t.me/c/111/78",
+                        ),
+                    ),
+                )
+            ]
+        )
+        feature, _ = self._make_feature(reader=reader, group_ids=(-100111,))
+        router = CommandRouter()
+        feature.register_commands(router)
+
+        # Full-history search
+        out = router.invoke_command("work_search", args="TS-6535", chat_id="1") or ""
+        self.assertIn("<b>TS-6535</b>", out)
+        self.assertIn("https://t.me/c/111/77", out)
+        self.assertIn("toàn bộ lịch sử", out)
+        self.assertIsNone(reader.search_calls[-1]["since"])
+
+        # Windowed search (7d)
+        out_7d = router.invoke_command("work_search", args="7d golive", chat_id="1") or ""
+        self.assertIn("7 ngày qua", out_7d)
+        self.assertIsNotNone(reader.search_calls[-1]["since"])
+
+        # No-match search
+        empty_out = router.invoke_command("work_search", args="khongtontai", chat_id="1") or ""
+        self.assertIn("Không tìm thấy tin nhắn nào", empty_out)
+
+        # AI Chat tool integration
+        dispatcher = BotToolDispatcher(router, chat_id="1")
+        ai_out = dispatcher.execute("search_work_messages", {"query": "TS-6535", "days": 14})
+        self.assertIn("TS-6535", ai_out)
+        self.assertIn("14 ngày qua", ai_out)
+
+        # Formatter direct check
+        rendered = format_search_results("golive", [], VN_TZ)
+        self.assertIn("Không tìm thấy", rendered)
 
 
 if __name__ == "__main__":
