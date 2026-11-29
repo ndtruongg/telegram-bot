@@ -157,6 +157,31 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
             "properties": {},
         },
     },
+    {
+        "name": "get_work_digest",
+        "description": "Tổng hợp công việc, tin nhắn được tag, deadline và điểm quan trọng từ các nhóm Telegram công việc đang theo dõi.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "hours": {
+                    "type": "INTEGER",
+                    "description": "Số giờ nhìn lại gần nhất (tuỳ chọn, ví dụ 12, 24, 48). Bỏ trống để dùng mặc định.",
+                },
+                "group": {
+                    "type": "STRING",
+                    "description": "Tên hoặc ID một nhóm cụ thể cần lọc (tuỳ chọn, bỏ trống để tổng hợp tất cả nhóm đang theo dõi).",
+                },
+            },
+        },
+    },
+    {
+        "name": "list_work_groups",
+        "description": "Xem danh sách các nhóm Telegram mà tài khoản người dùng đang tham gia và trạng thái đang theo dõi tổng hợp công việc.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+        },
+    },
 ]
 
 
@@ -243,6 +268,23 @@ class BotToolDispatcher:
 
         if name == "get_morning_briefing":
             return self._invoke("briefing")
+
+        if name == "get_work_digest":
+            parts: list[str] = []
+            hours = args.get("hours")
+            if hours is not None:
+                try:
+                    h = max(1, min(168, int(hours)))
+                    parts.append(f"{h}h")
+                except (TypeError, ValueError):
+                    pass
+            group = str(args.get("group") or "").strip()
+            if group:
+                parts.append(group)
+            return self._invoke("work", " ".join(parts))
+
+        if name == "list_work_groups":
+            return self._invoke("work_groups")
 
         return f"Không hỗ trợ công cụ '{name}'."
 

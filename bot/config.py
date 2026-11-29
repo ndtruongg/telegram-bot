@@ -17,6 +17,7 @@ DEFAULT_LUNAR_LEAD_DAYS: tuple[int, ...] = (3, 1, 0)
 DEFAULT_LUNAR_MOON_LEAD_DAYS: tuple[int, ...] = (1, 0)
 
 DEFAULT_VOCAB_SEND_TIMES: tuple[tuple[int, int], ...] = ((8, 0), (20, 0))
+DEFAULT_WORK_SEND_TIMES: tuple[tuple[int, int], ...] = ((17, 30),)
 DEFAULT_VOCAB_TOPICS: tuple[str, ...] = ("it", "communication", "ielts", "mixed")
 DEFAULT_GEMINI_MODEL: str = "gemini-3.8-flash"
 FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
@@ -75,6 +76,49 @@ def _env_optional_float(key: str) -> float | None:
         return float(raw)
     except ValueError:
         return None
+
+
+def _env_optional_int(key: str) -> int | None:
+    raw = os.getenv(key, "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _parse_int_list(raw: str) -> tuple[int, ...]:
+    """Parse comma-separated integer IDs into unique ordered tuple."""
+    result: list[int] = []
+    seen: set[int] = set()
+    for part in raw.split(","):
+        cleaned = part.strip()
+        if not cleaned:
+            continue
+        try:
+            val = int(cleaned)
+        except ValueError:
+            continue
+        if val not in seen:
+            seen.add(val)
+            result.append(val)
+    return tuple(result)
+
+
+def _parse_csv_strings(raw: str) -> tuple[str, ...]:
+    """Parse comma-separated non-empty strings into unique ordered tuple."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        cleaned = part.strip()
+        if not cleaned:
+            continue
+        lowered = cleaned.lower()
+        if lowered not in seen:
+            seen.add(lowered)
+            result.append(cleaned)
+    return tuple(result)
 
 
 def _parse_lead_days(raw: str, default: tuple[int, ...] = DEFAULT_REMINDER_LEAD_DAYS) -> tuple[int, ...]:
@@ -285,6 +329,24 @@ class AIChatConfig:
 
 
 @dataclass(frozen=True)
+class WorkDigestConfig:
+    enabled: bool = True
+    telethon_api_id: int | None = None
+    telethon_api_hash: str = ""
+    telethon_session: str = ""
+    group_ids: tuple[int, ...] = ()
+    send_times: tuple[tuple[int, int], ...] = DEFAULT_WORK_SEND_TIMES
+    weekdays_only: bool = False
+    timezone: str = "Asia/Ho_Chi_Minh"
+    lookback_hours: int = 24
+    max_messages_per_group: int = 150
+    my_keywords: tuple[str, ...] = ()
+    check_interval: int = 60
+    gemini_api_key: str = ""
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+
+
+@dataclass(frozen=True)
 class Settings:
     telegram_token: str
     telegram_chat_id: str
@@ -298,6 +360,7 @@ class Settings:
     morning_briefing: MorningBriefingConfig = field(default_factory=MorningBriefingConfig)
     study_coach: StudyCoachConfig = field(default_factory=StudyCoachConfig)
     ai_chat: AIChatConfig = field(default_factory=AIChatConfig)
+    work_digest: WorkDigestConfig = field(default_factory=WorkDigestConfig)
     state_file: str = ".bot_state.json"
     bot_state_json: str = ""
     telegram_webhook_secret: str = ""
@@ -382,6 +445,18 @@ class Settings:
         study_roadmap_lessons = max(5, min(30, int(_env("STUDY_ROADMAP_LESSONS", "20"))))
         study_check_interval = max(60, int(_env("STUDY_CHECK_INTERVAL", "60")))
         chat_max_history = max(2, min(40, int(_env("CHAT_MAX_HISTORY", "16"))))
+        work_send_times = _parse_send_times(
+            _env("WORK_SEND_TIMES", ""),
+            default=DEFAULT_WORK_SEND_TIMES,
+        )
+        work_lookback_hours = max(1, min(168, int(_env("WORK_LOOKBACK_HOURS", "24"))))
+        work_max_messages = max(10, min(500, int(_env("WORK_MAX_MESSAGES_PER_GROUP", "150"))))
+        work_check_interval = max(60, int(_env("WORK_CHECK_INTERVAL", "60")))
+        work_group_ids = _parse_int_list(_env("WORK_GROUP_IDS", ""))
+        work_my_keywords = _parse_csv_strings(_env("WORK_MY_KEYWORDS", ""))
+        telethon_api_id = _env_optional_int("TELETHON_API_ID")
+        telethon_api_hash = os.getenv("TELETHON_API_HASH", "").strip()
+        telethon_session = os.getenv("TELETHON_SESSION", "").strip()
         gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
         gemini_model = _env("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
@@ -492,6 +567,22 @@ class Settings:
                 gemini_api_key=gemini_api_key,
                 gemini_model=gemini_model,
                 history_json=os.getenv("CHAT_HISTORY", "").strip(),
+            ),
+            work_digest=WorkDigestConfig(
+                enabled=_env_bool("WORK_ENABLED", True),
+                telethon_api_id=telethon_api_id,
+                telethon_api_hash=telethon_api_hash,
+                telethon_session=telethon_session,
+                group_ids=work_group_ids,
+                send_times=work_send_times,
+                weekdays_only=_env_bool("WORK_WEEKDAYS_ONLY", False),
+                timezone=_env("WORK_TIMEZONE", "Asia/Ho_Chi_Minh"),
+                lookback_hours=work_lookback_hours,
+                max_messages_per_group=work_max_messages,
+                my_keywords=work_my_keywords,
+                check_interval=work_check_interval,
+                gemini_api_key=gemini_api_key,
+                gemini_model=gemini_model,
             ),
             state_file=state_file,
             bot_state_json=os.getenv("BOT_STATE_JSON", "").strip(),

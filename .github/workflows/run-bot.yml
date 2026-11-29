@@ -119,6 +119,17 @@ jobs:
           STUDY_ROADMAP_LESSONS: ${{ vars.STUDY_ROADMAP_LESSONS }}
           STUDY_TIMEZONE: ${{ vars.STUDY_TIMEZONE }}
           STUDY_DATA: ${{ vars.STUDY_DATA }}
+          TELETHON_API_ID: ${{ secrets.TELETHON_API_ID }}
+          TELETHON_API_HASH: ${{ secrets.TELETHON_API_HASH }}
+          TELETHON_SESSION: ${{ secrets.TELETHON_SESSION }}
+          WORK_ENABLED: ${{ vars.WORK_ENABLED }}
+          WORK_GROUP_IDS: ${{ vars.WORK_GROUP_IDS }}
+          WORK_SEND_TIMES: ${{ vars.WORK_SEND_TIMES }}
+          WORK_WEEKDAYS_ONLY: ${{ vars.WORK_WEEKDAYS_ONLY }}
+          WORK_TIMEZONE: ${{ vars.WORK_TIMEZONE }}
+          WORK_LOOKBACK_HOURS: ${{ vars.WORK_LOOKBACK_HOURS }}
+          WORK_MAX_MESSAGES_PER_GROUP: ${{ vars.WORK_MAX_MESSAGES_PER_GROUP }}
+          WORK_MY_KEYWORDS: ${{ vars.WORK_MY_KEYWORDS }}
           BOT_STATE_JSON: ${{ vars.BOT_STATE_JSON }}
           STATE_FILE: .bot_state.json
           INPUT_FEATURE: ${{ inputs.feature }}

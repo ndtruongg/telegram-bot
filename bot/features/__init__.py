@@ -16,6 +16,7 @@ from bot.features.morning_news import MorningNewsFeature
 from bot.features.reminders import RemindersFeature
 from bot.features.study_coach import StudyCoachFeature
 from bot.features.weather import WeatherFeature
+from bot.features.work_digest import WorkDigestFeature
 
 
 def load_features(
@@ -123,6 +124,16 @@ def load_features(
             AIChatFeature(
                 telegram=telegram,
                 config=settings.ai_chat,
+                state_store=state_store,
+                github_vars=github_vars,
+            )
+        )
+
+    if settings.work_digest.enabled or include_disabled:
+        features.append(
+            WorkDigestFeature(
+                telegram=telegram,
+                config=settings.work_digest,
                 state_store=state_store,
                 github_vars=github_vars,
             )
